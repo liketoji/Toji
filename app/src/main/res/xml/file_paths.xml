@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path
+        name="toji_workspace"
+        path="TojiWorkspace/" />
+    <cache-path
+        name="toji_cache"
+        path="." />
+</paths>

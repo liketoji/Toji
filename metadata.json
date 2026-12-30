@@ -1,0 +1,6 @@
+{
+  "name": "Toji",
+  "description": "A clean, beginner-friendly modular file explorer inspired by MiXplorer with pluggable access, editing, and file management modules.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
