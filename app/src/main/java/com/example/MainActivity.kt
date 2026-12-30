@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -61,6 +62,7 @@ import com.example.core.model.FileEntry
 import com.example.core.model.FileKind
 import com.example.core.modules.ModuleIds
 import com.example.ui.AppTab
+import com.example.ui.ShellFeedbackSignal
 import com.example.ui.TojiViewModel
 import com.example.ui.components.AddItemBottomSheet
 import com.example.ui.components.ArchiveInspectorSheet
@@ -68,9 +70,9 @@ import com.example.ui.components.BatchRenameDialog
 import com.example.ui.components.FileContextActionSheet
 import com.example.ui.components.InspectorChecksumSheet
 import com.example.ui.components.TextInputDialog
+import com.example.ui.feedback.CoreFeedbackEngine
 import com.example.ui.screens.BareboneSetupScreen
 import com.example.ui.screens.FilesScreen
-import com.example.ui.screens.GitHubModuleLoaderSheet
 import com.example.ui.screens.ImageViewerScreen
 import com.example.ui.screens.ModulesScreen
 import com.example.ui.screens.TextEditorScreen
@@ -107,11 +109,13 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun TojiApp(viewModel: TojiViewModel) {
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val hasLoadedModules by viewModel.hasLoadedModules.collectAsStateWithLifecycle()
-    val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
+    val networkStatus by viewModel.networkStatus.collectAsStateWithLifecycle()
+    val cloudFetchState by viewModel.cloudFetchState.collectAsStateWithLifecycle()
     val moduleStates by viewModel.moduleStates.collectAsStateWithLifecycle()
     val installedIds by viewModel.installedModuleIds.collectAsStateWithLifecycle()
     val savedSources by viewModel.savedSources.collectAsStateWithLifecycle()
@@ -119,7 +123,6 @@ private fun TojiApp(viewModel: TojiViewModel) {
     val storageRoots by viewModel.storageRoots.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
     val browserState by viewModel.browserState.collectAsStateWithLifecycle()
-    val gitHubState by viewModel.gitHubState.collectAsStateWithLifecycle()
     val editorState by viewModel.editorState.collectAsStateWithLifecycle()
     val imageViewerEntry by viewModel.imageViewerEntry.collectAsStateWithLifecycle()
     val archiveSheet by viewModel.archiveSheet.collectAsStateWithLifecycle()
@@ -137,6 +140,15 @@ private fun TojiApp(viewModel: TojiViewModel) {
     LaunchedEffect(Unit) {
         viewModel.messages.collect { message ->
             snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.feedbackSignals.collect { signal ->
+            when (signal) {
+                ShellFeedbackSignal.SUCCESS -> CoreFeedbackEngine.performSuccess(context, view)
+                ShellFeedbackSignal.WARNING -> CoreFeedbackEngine.performSoftWarning(context, view)
+            }
         }
     }
 
@@ -188,37 +200,28 @@ private fun TojiApp(viewModel: TojiViewModel) {
         }
     }
 
-    // Avoid flashing barebone screen before Room emits first row
     if (!hasLoadedModules) {
         Box(modifier = Modifier.fillMaxSize())
         return
     }
 
     // FIRST RUN / ZERO MODULES INSTALLED:
-    // Show ONLY the barebone Install Modules page — zero tabs, zero nav bars, zero features.
+    // Show ONLY the barebone Install Modules screen — zero nav bars, zero auto-fetched modules.
     if (installedIds.isEmpty()) {
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
         ) { innerPadding ->
             BareboneSetupScreen(
-                isOnline = isOnline,
-                availableModules = moduleStates,
-                onOpenGitHubLoader = { viewModel.openGitHubLoader() },
-                onInstallModule = { id -> viewModel.installModule(id) },
-                modifier = Modifier.padding(innerPadding)
-            )
-        }
-        if (gitHubState.isVisible) {
-            GitHubModuleLoaderSheet(
-                state = gitHubState,
+                networkStatus = networkStatus,
+                fetchState = cloudFetchState,
                 installedIds = installedIds,
-                onUrlChange = viewModel::updateGitHubUrl,
-                onFetch = viewModel::fetchGitHubManifest,
-                onInstallOne = { id, sourceUrl -> viewModel.installModule(id, sourceUrl) },
-                onInstallAll = { gitHubState.loadedManifest?.let(viewModel::installAllSupportedFromManifest) },
+                onRepoTargetChange = viewModel::updateRepoTarget,
+                onFetch = { viewModel.fetchModulesFromGitHub() },
+                onInstallModule = { id, sourceUrl -> viewModel.installModule(id, sourceUrl) },
+                onInstallAll = { manifest -> viewModel.installAllSupportedFromManifest(manifest) },
                 onCopied = viewModel::emitMessage,
-                onDismiss = viewModel::closeGitHubLoader
+                modifier = Modifier.padding(innerPadding)
             )
         }
         return
@@ -401,14 +404,18 @@ private fun TojiApp(viewModel: TojiViewModel) {
                         }
                         AppTab.MODULES -> {
                             ModulesScreen(
-                                isOnline = isOnline,
+                                networkStatus = networkStatus,
+                                fetchState = cloudFetchState,
                                 moduleStates = moduleStates,
                                 savedSources = savedSources,
-                                onInstallModule = { id -> viewModel.installModule(id) },
+                                onRepoTargetChange = viewModel::updateRepoTarget,
+                                onFetch = { overrideTarget -> viewModel.fetchModulesFromGitHub(overrideTarget) },
+                                onInstallModule = { id, sourceUrl -> viewModel.installModule(id, sourceUrl) },
+                                onInstallAll = { manifest -> viewModel.installAllSupportedFromManifest(manifest) },
                                 onUninstallModule = viewModel::uninstallModule,
-                                onOpenGitHubLoader = { url -> viewModel.openGitHubLoader(url) },
                                 onRemoveSource = viewModel::removeSavedSource,
                                 onResetToBarebone = viewModel::resetToBarebone,
+                                onCopied = viewModel::emitMessage,
                                 modifier = contentModifier
                             )
                         }
@@ -416,19 +423,6 @@ private fun TojiApp(viewModel: TojiViewModel) {
                 }
             }
         }
-    }
-
-    if (gitHubState.isVisible) {
-        GitHubModuleLoaderSheet(
-            state = gitHubState,
-            installedIds = installedIds,
-            onUrlChange = viewModel::updateGitHubUrl,
-            onFetch = viewModel::fetchGitHubManifest,
-            onInstallOne = { id, sourceUrl -> viewModel.installModule(id, sourceUrl) },
-            onInstallAll = { gitHubState.loadedManifest?.let(viewModel::installAllSupportedFromManifest) },
-            onCopied = viewModel::emitMessage,
-            onDismiss = viewModel::closeGitHubLoader
-        )
     }
 
     if (showAddSheet) {

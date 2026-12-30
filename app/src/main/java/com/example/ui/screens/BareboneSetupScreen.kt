@@ -1,11 +1,30 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -24,23 +43,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,34 +72,45 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.core.modules.RegisteredModuleState
 import com.example.data.remote.GitHubModuleLoader
-import com.example.ui.GitHubLoaderUiState
+import com.example.data.remote.NetworkStatus
+import com.example.data.remote.RemoteModuleManifest
+import com.example.ui.CloudFetchPhase
+import com.example.ui.CloudFetchUiState
 import com.example.ui.components.TojiBadgeChip
-import com.example.ui.components.iconForModule
+import com.example.ui.feedback.CoreFeedbackEngine
 import com.example.ui.theme.JetBrainsMono
 
 /**
  * Barebone first-run screen shown when zero modules are installed.
- * Deliberately free of navigation bars, tabs, settings, or preloaded features.
+ * Shows NO modules initially — waits for the user to tap Fetch to search GitHub cloud repos.
  */
 @Composable
 fun BareboneSetupScreen(
-    isOnline: Boolean,
-    availableModules: List<RegisteredModuleState>,
-    onOpenGitHubLoader: () -> Unit,
-    onInstallModule: (String) -> Unit,
+    networkStatus: NetworkStatus,
+    fetchState: CloudFetchUiState,
+    installedIds: Set<String>,
+    onRepoTargetChange: (String) -> Unit,
+    onFetch: () -> Unit,
+    onInstallModule: (moduleId: String, sourceUrl: String) -> Unit,
+    onInstallAll: (RemoteModuleManifest) -> Unit,
+    onCopied: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showCatalogPicker by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val view = LocalView.current
 
     Box(
         modifier = modifier
@@ -91,14 +124,15 @@ fun BareboneSetupScreen(
                 .fillMaxWidth()
                 .widthIn(max = 460.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 32.dp),
+                .padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Barebone emblem
             Box(
                 modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(22.dp))
+                    .size(68.dp)
+                    .clip(RoundedCornerShape(20.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
@@ -106,7 +140,7 @@ fun BareboneSetupScreen(
                     imageVector = Icons.Rounded.Extension,
                     contentDescription = "Toji barebone shell",
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(32.dp)
                 )
             }
 
@@ -125,345 +159,415 @@ fun BareboneSetupScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Install only what you need while connected to the internet, or load a module manifest from your GitHub page.",
+                    text = "Tap Fetch to search your GitHub cloud repository and choose which modules to install.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
             }
 
-            // Live connection indicator
-            Surface(
-                shape = CircleShape,
-                color = if (isOnline) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                else MaterialTheme.colorScheme.surfaceVariant
-            ) {
+            // Dynamic 1-second live connectivity widget
+            DynamicConnectivityWidget(
+                status = networkStatus,
+                modifier = Modifier.testTag("live_connected_widget")
+            )
+
+            // Optional GitHub repo/username target (blank searches GitHub cloud for toji-modules)
+            OutlinedTextField(
+                value = fetchState.repoTargetInput,
+                onValueChange = onRepoTargetChange,
+                label = { Text("GitHub Repo or Username (optional)") },
+                placeholder = { Text("owner/toji-modules") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("github_target_input")
+            )
+
+            // Medium-sized snappy Fetch button with haptic + synthesized sound
+            MediumFetchButton(
+                isOnline = networkStatus.isOnline,
+                isFetching = fetchState.phase == CloudFetchPhase.FETCHING,
+                hasFetchedBefore = fetchState.phase != CloudFetchPhase.IDLE,
+                onClick = {
+                    if (networkStatus.isOnline) {
+                        CoreFeedbackEngine.performFetchStart(context, view)
+                    } else {
+                        CoreFeedbackEngine.performSoftWarning(context, view)
+                    }
+                    onFetch()
+                },
+                modifier = Modifier.testTag("fetch_modules_btn")
+            )
+
+            // Results area — hidden completely in IDLE state (no pre-fetched/auto-loaded modules)
+            CloudFetchResultsSection(
+                fetchState = fetchState,
+                installedIds = installedIds,
+                onRetry = {
+                    CoreFeedbackEngine.performFetchStart(context, view)
+                    onFetch()
+                },
+                onInstallModule = { id, url ->
+                    CoreFeedbackEngine.performTap(context, view)
+                    onInstallModule(id, url)
+                },
+                onInstallAll = { manifest ->
+                    CoreFeedbackEngine.performTap(context, view)
+                    onInstallAll(manifest)
+                },
+                onCopied = onCopied
+            )
+        }
+    }
+}
+
+/**
+ * Dynamic connectivity pill refreshed every 1 second via NetworkMonitor.statusStream.
+ */
+@Composable
+fun DynamicConnectivityWidget(
+    status: NetworkStatus,
+    modifier: Modifier = Modifier
+) {
+    val bgColor by animateColorAsState(
+        targetValue = if (status.isOnline) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "conn_bg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (status.isOnline) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "conn_fg"
+    )
+
+    val infiniteTransition = rememberInfiniteTransition(label = "live_pulse")
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 500),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse_alpha"
+    )
+
+    // Subtle 1-second heartbeat toggle driven by checkedAtMillis updates
+    val isEvenSecond = ((status.checkedAtMillis / 1000L) % 2L) == 0L
+
+    Surface(
+        shape = CircleShape,
+        color = bgColor,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (status.isOnline) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .alpha(if (status.isOnline) pulseAlpha else 0.65f)
+                    .background(
+                        if (status.isOnline) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outline
+                    )
+            )
+            AnimatedContent(
+                targetState = Pair(status.isOnline, status.transportLabel),
+                transitionSpec = {
+                    (fadeIn(tween(180)) togetherWith fadeOut(tween(140)))
+                },
+                label = "conn_label"
+            ) { (online, transport) ->
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = if (isOnline) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
+                        imageVector = if (online) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
                         contentDescription = null,
-                        tint = if (isOnline) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = contentColor,
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = if (isOnline) "Connected" else "Offline — connect to install",
+                        text = if (online) "Connected • $transport" else "Offline • Connect to fetch",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isOnline) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        fontWeight = FontWeight.SemiBold,
+                        color = contentColor
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Button(
-                onClick = onOpenGitHubLoader,
-                enabled = isOnline,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("setup_load_github_btn")
-            ) {
-                Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Load from GitHub Page", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            }
-
-            OutlinedButton(
-                onClick = { showCatalogPicker = true },
-                enabled = isOnline,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("setup_browse_modules_btn")
-            ) {
-                Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Install Modules", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            }
+            // Live 1s heartbeat indicator dot
+            Text(
+                text = if (isEvenSecond) "•" else "◦",
+                style = MaterialTheme.typography.labelMedium,
+                color = contentColor.copy(alpha = 0.7f)
+            )
         }
-    }
-
-    if (showCatalogPicker) {
-        OnlineCatalogBottomSheet(
-            modules = availableModules,
-            onDismiss = { showCatalogPicker = false },
-            onInstall = { id -> onInstallModule(id) }
-        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Medium-sized snappy Fetch button with spring press scale physics.
+ */
 @Composable
-fun OnlineCatalogBottomSheet(
-    modules: List<RegisteredModuleState>,
-    onDismiss: () -> Unit,
-    onInstall: (String) -> Unit
+fun MediumFetchButton(
+    isOnline: Boolean,
+    isFetching: Boolean,
+    hasFetchedBefore: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.94f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "fetch_scale"
+    )
+
+    Button(
+        onClick = onClick,
+        enabled = !isFetching,
+        interactionSource = interactionSource,
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (isOnline) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = if (isOnline) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onSurfaceVariant
+        ),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+        modifier = modifier
+            .scale(scale)
+            .widthIn(min = 160.dp, max = 220.dp)
+            .height(48.dp)
+    ) {
+        AnimatedContent(
+            targetState = isFetching,
+            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+            label = "fetch_btn_content"
+        ) { loading ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (loading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Text(
+                        text = "Searching...",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (hasFetchedBefore) Icons.Rounded.Refresh else Icons.Rounded.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Text(
+                        text = if (hasFetchedBefore) "Fetch Again" else "Fetch",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CloudFetchResultsSection(
+    fetchState: CloudFetchUiState,
+    installedIds: Set<String>,
+    onRetry: () -> Unit,
+    onInstallModule: (moduleId: String, sourceUrl: String) -> Unit,
+    onInstallAll: (RemoteModuleManifest) -> Unit,
+    onCopied: (String) -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val view = LocalView.current
+    var showGuide by remember { mutableStateOf(false) }
+
+    AnimatedVisibility(
+        visible = fetchState.phase == CloudFetchPhase.LOADED && fetchState.manifests.isNotEmpty(),
+        enter = fadeIn(tween(240)) + expandVertically(
+            animationSpec = spring(
+                dampingRatio = 0.78f,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        ),
+        exit = fadeOut(tween(160)) + shrinkVertically()
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Choose Modules to Install",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "Pick only the functions you want inside Toji.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            modules.filter { !it.isInstalled }.forEach { state ->
-                val m = state.module
+            fetchState.manifests.forEach { manifest ->
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = iconForModule(m.iconKey),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = m.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = m.shortDescription,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { onInstall(m.id) }
-                                .testTag("catalog_install_${m.id}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Add", style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun GitHubModuleLoaderSheet(
-    state: GitHubLoaderUiState,
-    installedIds: Set<String>,
-    onUrlChange: (String) -> Unit,
-    onFetch: () -> Unit,
-    onInstallOne: (moduleId: String, sourceUrl: String) -> Unit,
-    onInstallAll: () -> Unit,
-    onCopied: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val clipboard = LocalClipboardManager.current
-    var showSchema by remember { mutableStateOf(false) }
-
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "Load from GitHub",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "Enter your HTTPS GitHub repository, GitHub Pages URL, or raw toji-modules.json link. Only declarative JSON manifests are loaded.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            OutlinedTextField(
-                value = state.urlInput,
-                onValueChange = onUrlChange,
-                label = { Text("GitHub URL") },
-                placeholder = { Text("github.com/you/toji-modules") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("github_url_input")
-            )
-
-            Button(
-                onClick = onFetch,
-                enabled = !state.isLoading && state.urlInput.isNotBlank(),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("github_fetch_button")
-            ) {
-                if (state.isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Fetching manifest...")
-                } else {
-                    Text("Fetch Modules")
-                }
-            }
-
-            if (state.errorMessage != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.1f)
-                ) {
-                    Text(
-                        text = state.errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
-
-            state.loadedManifest?.let { manifest ->
-                HorizontalDivider()
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(manifest.name, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "by ${manifest.author} • ${manifest.modules.size} entries",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (manifest.modules.any { it.isSupportedByApp && it.id !in installedIds }) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable(onClick = onInstallAll)
-                                .testTag("github_install_all_btn")
-                        ) {
-                            Text(
-                                text = "Install All",
-                                style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-                }
-
-                manifest.modules.forEach { remote ->
-                    val alreadyInstalled = remote.id in installedIds
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(remote.title, style = MaterialTheme.typography.titleSmall)
-                                    TojiBadgeChip(text = "v${remote.version}")
-                                }
-                                Text(
-                                    text = remote.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CloudDone,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
                                 )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            when {
-                                !remote.isSupportedByApp -> {
-                                    TojiBadgeChip(
-                                        text = "Unknown ID",
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                Column {
+                                    Text(
+                                        text = manifest.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (manifest.repoFullName.isNotEmpty()) {
+                                            manifest.repoFullName
+                                        } else {
+                                            "by ${manifest.author}"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                alreadyInstalled -> {
-                                    TojiBadgeChip(text = "Installed")
+                            }
+                            if (manifest.modules.any { it.isSupportedByApp && it.id !in installedIds }) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { onInstallAll(manifest) }
+                                ) {
+                                    Text(
+                                        text = "Add All",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                    )
                                 }
-                                else -> {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable { onInstallOne(remote.id, manifest.sourceUrl) }
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        manifest.modules.forEach { remote ->
+                            val isInstalled = remote.id in installedIds
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Text(
-                                            text = "Install",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                            text = remote.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold
                                         )
+                                        TojiBadgeChip(text = "v${remote.version}")
+                                    }
+                                    Text(
+                                        text = remote.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                when {
+                                    !remote.isSupportedByApp -> {
+                                        TojiBadgeChip(
+                                            text = "Unsupported",
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    isInstalled -> {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = "Installed",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Added",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                    else -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { onInstallModule(remote.id, manifest.sourceUrl) }
+                                                .testTag("cloud_install_${remote.id}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Add", style = MaterialTheme.typography.labelLarge)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -471,47 +575,120 @@ fun GitHubModuleLoaderSheet(
                     }
                 }
             }
+        }
+    }
 
-            // Helpful schema reference for hosting a custom GitHub module manifest
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { showSchema = !showSchema }
+    AnimatedVisibility(
+        visible = fetchState.phase == CloudFetchPhase.EMPTY_NOT_FOUND || fetchState.phase == CloudFetchPhase.ERROR,
+        enter = fadeIn(tween(220)) + expandVertically(
+            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
+        ),
+        exit = fadeOut(tween(150)) + shrinkVertically()
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = if (showSchema) "Hide toji-modules.json template" else "View toji-modules.json template",
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.weight(1f)
+                    Icon(
+                        imageVector = Icons.Rounded.CloudOff,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(22.dp)
                     )
-                    IconButton(onClick = {
-                        clipboard.setText(AnnotatedString(GitHubModuleLoader.SAMPLE_MANIFEST_JSON))
-                        onCopied("Copied sample manifest JSON")
-                    }) {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy template", modifier = Modifier.size(18.dp))
+                    Text(
+                        text = if (fetchState.phase == CloudFetchPhase.EMPTY_NOT_FOUND) {
+                            "GitHub Repo Not Live Yet"
+                        } else {
+                            "Fetch Paused"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Text(
+                    text = fetchState.statusMessage ?: "Publish a toji-modules.json file in your GitHub repo and tap Retry.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onRetry,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Retry")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            CoreFeedbackEngine.performTap(context, view)
+                            showGuide = !showGuide
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (showGuide) "Hide JSON" else "Repo JSON")
                     }
                 }
-            }
-            if (showSchema) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Text(
-                        text = GitHubModuleLoader.SAMPLE_MANIFEST_JSON,
-                        fontFamily = JetBrainsMono,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(12.dp)
-                    )
+
+                AnimatedVisibility(visible = showGuide) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Commit as toji-modules.json",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            IconButton(
+                                onClick = {
+                                    CoreFeedbackEngine.performTap(context, view)
+                                    clipboard.setText(AnnotatedString(GitHubModuleLoader.SAMPLE_MANIFEST_JSON))
+                                    onCopied("Copied toji-modules.json template")
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copy toji-modules.json template",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Text(
+                                text = GitHubModuleLoader.SAMPLE_MANIFEST_JSON,
+                                fontFamily = JetBrainsMono,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -17,12 +17,14 @@ import com.example.core.model.FileSortOption
 import com.example.core.model.ProviderType
 import com.example.core.model.StorageRoot
 import com.example.core.modules.ModuleIds
+import com.example.core.modules.ModuleRegistry
 import com.example.core.modules.RegisteredModuleState
 import com.example.data.local.BookmarkEntity
 import com.example.data.local.ModuleSourceEntity
 import com.example.data.local.TojiRepository
 import com.example.data.remote.GitHubModuleLoader
 import com.example.data.remote.NetworkMonitor
+import com.example.data.remote.NetworkStatus
 import com.example.data.remote.RemoteModuleManifest
 import com.example.data.storage.BatchRenameEngine
 import com.example.data.storage.LocalStorageProvider
@@ -47,12 +49,25 @@ enum class AppTab {
     MODULES
 }
 
-data class GitHubLoaderUiState(
-    val isVisible: Boolean = false,
-    val urlInput: String = "",
-    val isLoading: Boolean = false,
-    val errorMessage: String? = null,
-    val loadedManifest: RemoteModuleManifest? = null
+enum class CloudFetchPhase {
+    IDLE,
+    FETCHING,
+    LOADED,
+    EMPTY_NOT_FOUND,
+    ERROR
+}
+
+enum class ShellFeedbackSignal {
+    SUCCESS,
+    WARNING
+}
+
+data class CloudFetchUiState(
+    val repoTargetInput: String = "",
+    val phase: CloudFetchPhase = CloudFetchPhase.IDLE,
+    val manifests: List<RemoteModuleManifest> = emptyList(),
+    val statusMessage: String? = null,
+    val discoveredRepoCount: Int = 0
 )
 
 data class EditorUiState(
@@ -114,11 +129,11 @@ class TojiViewModel(
     private val _currentTab = MutableStateFlow(AppTab.MODULES)
     val currentTab: StateFlow<AppTab> = _currentTab.asStateFlow()
 
-    val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
+    val networkStatus: StateFlow<NetworkStatus> = networkMonitor.statusStream
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = networkMonitor.isOnlineNow()
+            initialValue = networkMonitor.currentStatus()
         )
 
     private val _hasLoadedModules = MutableStateFlow(false)
@@ -171,8 +186,8 @@ class TojiViewModel(
     )
     val browserState: StateFlow<BrowserUiState> = _browserState.asStateFlow()
 
-    private val _gitHubState = MutableStateFlow(GitHubLoaderUiState())
-    val gitHubState: StateFlow<GitHubLoaderUiState> = _gitHubState.asStateFlow()
+    private val _cloudFetchState = MutableStateFlow(CloudFetchUiState())
+    val cloudFetchState: StateFlow<CloudFetchUiState> = _cloudFetchState.asStateFlow()
 
     private val _editorState = MutableStateFlow<EditorUiState?>(null)
     val editorState: StateFlow<EditorUiState?> = _editorState.asStateFlow()
@@ -191,6 +206,9 @@ class TojiViewModel(
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    private val _feedbackSignals = MutableSharedFlow<ShellFeedbackSignal>(extraBufferCapacity = 8)
+    val feedbackSignals: SharedFlow<ShellFeedbackSignal> = _feedbackSignals.asSharedFlow()
 
     init {
         viewModelScope.launch {
@@ -235,21 +253,123 @@ class TojiViewModel(
         }
     }
 
-    // --- Module Installation (Barebone -> Online / GitHub) ---
+    // --- Cloud Fetch from GitHub Repo (Explicit only, never auto-fetched) ---
+
+    fun updateRepoTarget(input: String) {
+        _cloudFetchState.update {
+            it.copy(repoTargetInput = input)
+        }
+    }
+
+    fun fetchModulesFromGitHub(overrideTarget: String? = null) {
+        val status = networkMonitor.currentStatus()
+        if (!status.isOnline) {
+            _cloudFetchState.update {
+                it.copy(
+                    phase = CloudFetchPhase.ERROR,
+                    statusMessage = "Offline. Connect to the internet and tap Fetch."
+                )
+            }
+            _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
+            return
+        }
+
+        val target = (overrideTarget ?: _cloudFetchState.value.repoTargetInput).trim()
+        if (overrideTarget != null) {
+            _cloudFetchState.update { it.copy(repoTargetInput = overrideTarget) }
+        }
+
+        viewModelScope.launch {
+            _cloudFetchState.update {
+                it.copy(
+                    phase = CloudFetchPhase.FETCHING,
+                    statusMessage = null
+                )
+            }
+            gitHubLoader.searchAndFetchFromGitHub(target)
+                .onSuccess { outcome ->
+                    outcome.manifests.forEach { repository.saveSource(it) }
+                    if (outcome.manifests.isNotEmpty()) {
+                        _cloudFetchState.update {
+                            it.copy(
+                                phase = CloudFetchPhase.LOADED,
+                                manifests = outcome.manifests,
+                                discoveredRepoCount = outcome.discoveredRepoCount,
+                                statusMessage = null
+                            )
+                        }
+                        _feedbackSignals.tryEmit(ShellFeedbackSignal.SUCCESS)
+                    } else {
+                        _cloudFetchState.update {
+                            it.copy(
+                                phase = CloudFetchPhase.EMPTY_NOT_FOUND,
+                                manifests = emptyList(),
+                                discoveredRepoCount = outcome.discoveredRepoCount,
+                                statusMessage = if (target.isEmpty()) {
+                                    "No published toji-modules repository with a manifest was found on GitHub yet."
+                                } else {
+                                    "No toji-modules.json or catalog.json found at \"$target\"."
+                                }
+                            )
+                        }
+                        _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
+                    }
+                }
+                .onFailure { err ->
+                    _cloudFetchState.update {
+                        it.copy(
+                            phase = CloudFetchPhase.ERROR,
+                            manifests = emptyList(),
+                            statusMessage = err.message ?: "Could not reach GitHub cloud repository"
+                        )
+                    }
+                    _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
+                }
+        }
+    }
+
+    fun clearFetchedModules() {
+        _cloudFetchState.update {
+            it.copy(
+                phase = CloudFetchPhase.IDLE,
+                manifests = emptyList(),
+                statusMessage = null
+            )
+        }
+    }
 
     fun installModule(moduleId: String, sourceUrl: String? = null) {
-        if (!isOnline.value && sourceUrl == null) {
+        if (!networkMonitor.isOnlineNow() && sourceUrl == null) {
+            _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
             emitMessage("Connect to the internet to install modules")
             return
         }
         viewModelScope.launch {
             val hadNone = installedModuleIds.value.isEmpty()
             repository.setModuleInstalled(moduleId, installed = true, sourceUrl = sourceUrl)
-            val title = com.example.core.modules.ModuleRegistry.byId(moduleId)?.title ?: moduleId
+            val title = ModuleRegistry.byId(moduleId)?.title ?: moduleId
+            _feedbackSignals.tryEmit(ShellFeedbackSignal.SUCCESS)
             emitMessage("Installed $title")
             if (hadNone && (moduleId == ModuleIds.LOCAL_ACCESS || moduleId == ModuleIds.SAF_MOUNT)) {
                 _currentTab.value = AppTab.FILES
                 refreshBrowser()
+            }
+        }
+    }
+
+    fun installAllSupportedFromManifest(manifest: RemoteModuleManifest) {
+        viewModelScope.launch {
+            var count = 0
+            manifest.modules.filter { it.isSupportedByApp }.forEach { remote ->
+                repository.setModuleInstalled(remote.id, installed = true, sourceUrl = manifest.sourceUrl)
+                count++
+            }
+            if (count > 0) {
+                _feedbackSignals.tryEmit(ShellFeedbackSignal.SUCCESS)
+                emitMessage("Installed $count module${if (count == 1) "" else "s"} from ${manifest.name}")
+            } else {
+                _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
+                emitMessage("No compatible module IDs found in this manifest")
             }
         }
     }
@@ -267,7 +387,7 @@ class TojiViewModel(
                     )
                 }
             }
-            val title = com.example.core.modules.ModuleRegistry.byId(moduleId)?.title ?: moduleId
+            val title = ModuleRegistry.byId(moduleId)?.title ?: moduleId
             emitMessage("Removed $title")
             if (moduleId == ModuleIds.LOCAL_ACCESS || moduleId == ModuleIds.SAF_MOUNT) {
                 val remainingRoots = storageRoots.value.filter { it.id != LocalStorageProvider.LOCAL_ROOT_ID || moduleId != ModuleIds.LOCAL_ACCESS }
@@ -281,6 +401,7 @@ class TojiViewModel(
     fun resetToBarebone() {
         viewModelScope.launch {
             repository.uninstallAllModules()
+            clearFetchedModules()
             _editorState.value = null
             _imageViewerEntry.value = null
             _archiveSheet.value = null
@@ -291,77 +412,10 @@ class TojiViewModel(
         }
     }
 
-    // --- GitHub Manifest Loader ---
-
-    fun openGitHubLoader(prefillUrl: String = "") {
-        _gitHubState.update {
-            it.copy(
-                isVisible = true,
-                urlInput = if (prefillUrl.isNotEmpty()) prefillUrl else it.urlInput,
-                errorMessage = null
-            )
-        }
-    }
-
-    fun closeGitHubLoader() {
-        _gitHubState.update { it.copy(isVisible = false, isLoading = false, errorMessage = null) }
-    }
-
-    fun updateGitHubUrl(url: String) {
-        _gitHubState.update { it.copy(urlInput = url, errorMessage = null) }
-    }
-
-    fun fetchGitHubManifest() {
-        val input = _gitHubState.value.urlInput
-        if (!isOnline.value) {
-            _gitHubState.update { it.copy(errorMessage = "No internet connection detected") }
-            return
-        }
-        viewModelScope.launch {
-            _gitHubState.update { it.copy(isLoading = true, errorMessage = null, loadedManifest = null) }
-            gitHubLoader.fetchManifest(input)
-                .onSuccess { manifest ->
-                    repository.saveSource(manifest)
-                    _gitHubState.update {
-                        it.copy(
-                            isLoading = false,
-                            loadedManifest = manifest,
-                            errorMessage = null
-                        )
-                    }
-                    emitMessage("Loaded ${manifest.modules.size} module entries from GitHub")
-                }
-                .onFailure { err ->
-                    _gitHubState.update {
-                        it.copy(
-                            isLoading = false,
-                            errorMessage = err.message ?: "Could not load manifest from URL"
-                        )
-                    }
-                }
-        }
-    }
-
-    fun installAllSupportedFromManifest(manifest: RemoteModuleManifest) {
-        viewModelScope.launch {
-            var count = 0
-            manifest.modules.filter { it.isSupportedByApp }.forEach { remote ->
-                repository.setModuleInstalled(remote.id, installed = true, sourceUrl = manifest.sourceUrl)
-                count++
-            }
-            if (count > 0) {
-                emitMessage("Installed $count module${if (count == 1) "" else "s"} from ${manifest.name}")
-                _gitHubState.update { it.copy(isVisible = false) }
-            } else {
-                emitMessage("No compatible module IDs found in this manifest")
-            }
-        }
-    }
-
     fun removeSavedSource(url: String) {
         viewModelScope.launch {
             repository.removeSource(url)
-            emitMessage("Removed GitHub source")
+            emitMessage("Removed saved source")
         }
     }
 

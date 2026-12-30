@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,17 +19,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.WifiOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,7 +37,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -52,24 +51,35 @@ import com.example.R
 import com.example.core.modules.ModuleCategory
 import com.example.core.modules.RegisteredModuleState
 import com.example.data.local.ModuleSourceEntity
+import com.example.data.remote.NetworkStatus
+import com.example.data.remote.RemoteModuleManifest
+import com.example.ui.CloudFetchPhase
+import com.example.ui.CloudFetchUiState
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TojiBadgeChip
 import com.example.ui.components.iconForModule
+import com.example.ui.feedback.CoreFeedbackEngine
 
 @Composable
 fun ModulesScreen(
-    isOnline: Boolean,
+    networkStatus: NetworkStatus,
+    fetchState: CloudFetchUiState,
     moduleStates: List<RegisteredModuleState>,
     savedSources: List<ModuleSourceEntity>,
-    onInstallModule: (String) -> Unit,
+    onRepoTargetChange: (String) -> Unit,
+    onFetch: (overrideTarget: String?) -> Unit,
+    onInstallModule: (String, String?) -> Unit,
+    onInstallAll: (RemoteModuleManifest) -> Unit,
     onUninstallModule: (String) -> Unit,
-    onOpenGitHubLoader: (prefillUrl: String) -> Unit,
     onRemoveSource: (String) -> Unit,
     onResetToBarebone: () -> Unit,
+    onCopied: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val view = LocalView.current
     val installed = moduleStates.filter { it.isInstalled }
-    val available = moduleStates.filter { !it.isInstalled }
+    val installedIds = installed.map { it.module.id }.toSet()
 
     LazyColumn(
         modifier = modifier
@@ -91,20 +101,16 @@ fun ModulesScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "${installed.size} installed • ${if (isOnline) "Online" else "Offline"}",
+                        text = "${installed.size} installed",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Icon(
-                    imageVector = if (isOnline) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
-                    contentDescription = if (isOnline) "Connected" else "Offline",
-                    tint = if (isOnline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                DynamicConnectivityWidget(status = networkStatus)
             }
         }
 
-        // Visual Hero Card with GitHub Loader action
+        // Visual Hero Card (without Load from GitHub button)
         item {
             val previewPainter = if (LocalInspectionMode.current) {
                 painterResource(R.drawable.img_toji_modules_banner_1798597904367)
@@ -118,7 +124,7 @@ fun ModulesScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(16f / 7.2f)
+                        .aspectRatio(16f / 6.5f)
                 ) {
                     AsyncImage(
                         model = R.drawable.img_toji_modules_banner_1798597904367,
@@ -144,35 +150,97 @@ fun ModulesScreen(
                             .align(Alignment.CenterStart)
                             .padding(20.dp)
                             .fillMaxWidth(0.68f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        TojiBadgeChip(text = "${installed.size} / ${moduleStates.size} Installed")
+                        TojiBadgeChip(text = "${installed.size} Active")
                         Text(
-                            text = "Extend Toji",
+                            text = "Cloud Modules",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Button(
-                            onClick = { onOpenGitHubLoader("") },
-                            enabled = isOnline,
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("modules_load_github_btn")
-                        ) {
-                            Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Load GitHub Repo", style = MaterialTheme.typography.labelLarge)
-                        }
+                        Text(
+                            text = "Fetch more functions from GitHub anytime.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
+            }
+        }
+
+        // Cloud Fetch Bar
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = fetchState.repoTargetInput,
+                        onValueChange = onRepoTargetChange,
+                        label = { Text("GitHub Repo or Username (optional)") },
+                        placeholder = { Text("owner/toji-modules") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    MediumFetchButton(
+                        isOnline = networkStatus.isOnline,
+                        isFetching = fetchState.phase == CloudFetchPhase.FETCHING,
+                        hasFetchedBefore = fetchState.phase != CloudFetchPhase.IDLE,
+                        onClick = {
+                            if (networkStatus.isOnline) {
+                                CoreFeedbackEngine.performFetchStart(context, view)
+                            } else {
+                                CoreFeedbackEngine.performSoftWarning(context, view)
+                            }
+                            onFetch(null)
+                        },
+                        modifier = Modifier.testTag("modules_fetch_btn")
+                    )
+                }
+            }
+        }
+
+        // Explicit Fetched Results (only shown after user taps Fetch)
+        if (fetchState.phase != CloudFetchPhase.IDLE) {
+            item {
+                CloudFetchResultsSection(
+                    fetchState = fetchState,
+                    installedIds = installedIds,
+                    onRetry = {
+                        CoreFeedbackEngine.performFetchStart(context, view)
+                        onFetch(null)
+                    },
+                    onInstallModule = { id, url ->
+                        CoreFeedbackEngine.performTap(context, view)
+                        onInstallModule(id, url)
+                    },
+                    onInstallAll = { manifest ->
+                        CoreFeedbackEngine.performTap(context, view)
+                        onInstallAll(manifest)
+                    },
+                    onCopied = onCopied
+                )
             }
         }
 
         // Saved GitHub Sources
         if (savedSources.isNotEmpty()) {
             item {
-                SectionHeader(title = "GitHub Sources")
+                SectionHeader(title = "Saved GitHub Sources")
             }
             items(savedSources, key = { it.normalizedUrl }) { source ->
                 Surface(
@@ -183,8 +251,7 @@ fun ModulesScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = isOnline) { onOpenGitHubLoader(source.normalizedUrl) }
-                            .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+                            .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -200,6 +267,19 @@ fun ModulesScreen(
                                 text = "${source.author} • ${source.moduleCount} entries",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                CoreFeedbackEngine.performFetchStart(context, view)
+                                onFetch(source.normalizedUrl)
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Link,
+                                contentDescription = "Fetch from ${source.displayName}",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                         IconButton(onClick = { onRemoveSource(source.normalizedUrl) }) {
@@ -225,34 +305,21 @@ fun ModulesScreen(
                 )
             }
             items(installed, key = { "inst_${it.module.id}" }) { state ->
-                ModuleItemRow(
+                InstalledModuleRow(
                     state = state,
-                    isOnline = isOnline,
-                    onInstall = {},
-                    onUninstall = { onUninstallModule(state.module.id) }
+                    onUninstall = {
+                        CoreFeedbackEngine.performTap(context, view)
+                        onUninstallModule(state.module.id)
+                    }
                 )
             }
-        }
 
-        // Available Modules (Online)
-        if (available.isNotEmpty()) {
-            item {
-                SectionHeader(title = "Available Online")
-            }
-            items(available, key = { "avail_${it.module.id}" }) { state ->
-                ModuleItemRow(
-                    state = state,
-                    isOnline = isOnline,
-                    onInstall = { onInstallModule(state.module.id) },
-                    onUninstall = {}
-                )
-            }
-        }
-
-        if (installed.isNotEmpty()) {
             item {
                 OutlinedButton(
-                    onClick = onResetToBarebone,
+                    onClick = {
+                        CoreFeedbackEngine.performTap(context, view)
+                        onResetToBarebone()
+                    },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().testTag("reset_barebone_btn")
                 ) {
@@ -266,10 +333,8 @@ fun ModulesScreen(
 }
 
 @Composable
-private fun ModuleItemRow(
+private fun InstalledModuleRow(
     state: RegisteredModuleState,
-    isOnline: Boolean,
-    onInstall: () -> Unit,
     onUninstall: () -> Unit
 ) {
     val module = state.module
@@ -300,13 +365,13 @@ private fun ModuleItemRow(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (state.isInstalled) accentBg else MaterialTheme.colorScheme.surfaceVariant),
+                    .background(accentBg),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = iconForModule(module.iconKey),
                     contentDescription = null,
-                    tint = if (state.isInstalled) accentTint else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = accentTint,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -341,36 +406,15 @@ private fun ModuleItemRow(
                 }
             }
             Spacer(modifier = Modifier.width(8.dp))
-            if (state.isInstalled) {
-                IconButton(
-                    onClick = onUninstall,
-                    modifier = Modifier.testTag("uninstall_${module.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Uninstall ${module.title}",
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                }
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isOnline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = if (isOnline) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = isOnline, onClick = onInstall)
-                        .testTag("install_${module.id}")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Add", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
+            IconButton(
+                onClick = onUninstall,
+                modifier = Modifier.testTag("uninstall_${module.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "Uninstall ${module.title}",
+                    tint = MaterialTheme.colorScheme.error
+                )
             }
         }
     }
