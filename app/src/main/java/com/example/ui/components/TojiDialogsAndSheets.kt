@@ -26,7 +26,9 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DataObject
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Difference
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Transform
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
@@ -156,6 +159,9 @@ fun FileContextActionSheet(
     onCompressZip: () -> Unit,
     onExtractZip: () -> Unit,
     onInspect: () -> Unit,
+    onConvertImage: (() -> Unit)? = null,
+    onOpenHexViewer: (() -> Unit)? = null,
+    onOpenInDiff: (() -> Unit)? = null,
     onShare: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -232,6 +238,31 @@ fun FileContextActionSheet(
                     icon = Icons.Rounded.Info,
                     label = stringResource(R.string.action_inspect),
                     onClick = { onDismiss(); onInspect() }
+                )
+            }
+            if (!entry.isDirectory && entry.kind == FileKind.IMAGE &&
+                ModuleIds.IMAGE_CONVERTER in enabledModuleIds && onConvertImage != null
+            ) {
+                SheetActionRow(
+                    icon = Icons.Rounded.Transform,
+                    label = "Convert Image",
+                    onClick = { onDismiss(); onConvertImage() }
+                )
+            }
+            if (!entry.isDirectory && entry.kind == FileKind.TEXT &&
+                ModuleIds.TEXT_DIFF in enabledModuleIds && onOpenInDiff != null
+            ) {
+                SheetActionRow(
+                    icon = Icons.Rounded.Difference,
+                    label = "Compare in Diff",
+                    onClick = { onDismiss(); onOpenInDiff() }
+                )
+            }
+            if (!entry.isDirectory && ModuleIds.HEX_VIEWER in enabledModuleIds && onOpenHexViewer != null) {
+                SheetActionRow(
+                    icon = Icons.Rounded.DataObject,
+                    label = "Open in Hex Viewer",
+                    onClick = { onDismiss(); onOpenHexViewer() }
                 )
             }
             if (!entry.isDirectory && ModuleIds.STANDARD_OPS in enabledModuleIds) {

@@ -1,0 +1,10 @@
+{
+  "id": "gold.media_player",
+  "title": "Audio & Video Player",
+  "description": "Play local music, voice notes, and video files offline with seek & duration bar.",
+  "tier": "GOLD",
+  "category": "ACCESS",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/liketoji/Toji-Modules"
+}

@@ -1,9 +1,10 @@
 {
   "id": "standard.inspector_hash",
   "title": "Inspector & Checksum",
-  "description": "View exact bytes, MIME type, access flags, and real MD5 & SHA-256 hashes.",
+  "description": "Exact bytes, MIME type, access flags, and real MD5 & SHA-256 verification.",
+  "tier": "UTILITY",
   "category": "STANDARD",
   "version": "1.0.0",
   "license": "MIT",
-  "repository": "https://github.com/your-github-username/toji-modules"
+  "repository": "https://github.com/liketoji/Toji-Modules"
 }

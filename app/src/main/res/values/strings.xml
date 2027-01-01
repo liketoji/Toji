@@ -2,6 +2,7 @@
     <string name="app_name">Toji</string>
     <string name="nav_home">Home</string>
     <string name="nav_files">Files</string>
+    <string name="nav_tools">Tools</string>
     <string name="nav_modules">Modules</string>
     <string name="home_greeting">Workspace ready</string>
     <string name="home_subtitle">Clean, modular file browsing</string>

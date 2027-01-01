@@ -1,0 +1,10 @@
+{
+  "id": "gold.pdf_viewer",
+  "title": "PDF Reader",
+  "description": "Native offline PDF viewer with crisp page rendering, pager & zoom controls.",
+  "tier": "GOLD",
+  "category": "ACCESS",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/liketoji/Toji-Modules"
+}

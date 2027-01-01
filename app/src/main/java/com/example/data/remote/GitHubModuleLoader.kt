@@ -23,6 +23,7 @@ data class RemoteModuleEntry(
     val title: String,
     val description: String,
     val category: String,
+    val tier: String,
     val version: String,
     val isSupportedByApp: Boolean,
     val entryHash: String? = null,
@@ -41,6 +42,7 @@ data class RemoteModuleManifest(
     val expectedSha256: String? = null,
     val integrityStatus: IntegrityStatus = IntegrityStatus.HASH_LOGGED,
     val isCustomServer: Boolean = false,
+    val isLocalImport: Boolean = false,
     val checksumSourceUrl: String? = null,
     val modules: List<RemoteModuleEntry>
 ) {
@@ -297,6 +299,29 @@ class GitHubModuleLoader(
         }
     }
 
+    suspend fun loadManifestFromLocalBytes(
+        bytes: ByteArray,
+        displayName: String
+    ): Result<RemoteModuleManifest> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (bytes.size > MAX_MANIFEST_BYTES) {
+                throw IllegalStateException("Manifest exceeds 512 KB safety limit")
+            }
+            val sha = computeSha256Hex(bytes)
+            parseManifestJson(
+                rawJson = String(bytes, Charsets.UTF_8),
+                sourceUrl = "local://$displayName",
+                repoFullName = displayName,
+                contentSha256 = sha,
+                expectedSha256 = null,
+                integrityStatus = IntegrityStatus.HASH_LOGGED,
+                isCustomServer = false,
+                isLocalImport = true,
+                checksumSourceUrl = null
+            )
+        }
+    }
+
     suspend fun fetchManifest(rawInput: String): Result<RemoteModuleManifest> = withContext(Dispatchers.IO) {
         runCatching {
             val candidates = buildCandidateManifestUrls(rawInput)
@@ -454,6 +479,7 @@ class GitHubModuleLoader(
         expectedSha256: String? = null,
         integrityStatus: IntegrityStatus = IntegrityStatus.HASH_LOGGED,
         isCustomServer: Boolean = false,
+        isLocalImport: Boolean = false,
         checksumSourceUrl: String? = null
     ): RemoteModuleManifest {
         val root = JSONObject(rawJson)
@@ -476,6 +502,7 @@ class GitHubModuleLoader(
                     title = obj.optString("title", builtIn?.title ?: id),
                     description = obj.optString("description", builtIn?.shortDescription ?: "Module descriptor"),
                     category = obj.optString("category", builtIn?.category?.name ?: "STANDARD"),
+                    tier = obj.optString("tier", builtIn?.tier?.name ?: "UTILITY").uppercase(),
                     version = obj.optString("version", builtIn?.version ?: "1.0"),
                     isSupportedByApp = builtIn != null,
                     entryHash = obj.optString("entryHash").trim().ifBlank { null },
@@ -495,6 +522,7 @@ class GitHubModuleLoader(
             expectedSha256 = expectedSha256,
             integrityStatus = integrityStatus,
             isCustomServer = isCustomServer,
+            isLocalImport = isLocalImport,
             checksumSourceUrl = checksumSourceUrl,
             modules = entries
         )

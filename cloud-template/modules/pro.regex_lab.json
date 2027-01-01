@@ -1,0 +1,10 @@
+{
+  "id": "pro.regex_lab",
+  "title": "Regex & Text Lab",
+  "description": "Test regular expressions offline with live match highlights & replace preview.",
+  "tier": "PRO",
+  "category": "EDIT",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/liketoji/Toji-Modules"
+}

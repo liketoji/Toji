@@ -21,15 +21,25 @@ import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.CompareArrows
+import androidx.compose.material.icons.rounded.DataObject
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.Preview
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material.icons.rounded.TextSnippet
+import androidx.compose.material.icons.rounded.Transform
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.core.model.FileKind
 import com.example.core.modules.ModuleIconKey
+import com.example.core.modules.ModuleTier
 import com.example.ui.theme.LocalTojiColors
 
 fun iconForFileKind(kind: FileKind): ImageVector = when (kind) {
@@ -71,6 +82,27 @@ fun iconForModule(key: ModuleIconKey): ImageVector = when (key) {
     ModuleIconKey.ARCHIVE -> Icons.Rounded.Archive
     ModuleIconKey.INFO -> Icons.Rounded.Info
     ModuleIconKey.DRIVE_FILE_RENAME -> Icons.Rounded.DriveFileRenameOutline
+    ModuleIconKey.PDF -> Icons.Rounded.PictureAsPdf
+    ModuleIconKey.MEDIA -> Icons.Rounded.PlayCircleOutline
+    ModuleIconKey.CONVERT -> Icons.Rounded.Transform
+    ModuleIconKey.DIFF -> Icons.Rounded.CompareArrows
+    ModuleIconKey.HEX -> Icons.Rounded.Memory
+    ModuleIconKey.MARKDOWN -> Icons.Rounded.TextSnippet
+    ModuleIconKey.DATABASE -> Icons.Rounded.TableChart
+    ModuleIconKey.REGEX -> Icons.Rounded.FindReplace
+    ModuleIconKey.HTML_RUNNER -> Icons.Rounded.Preview
+    ModuleIconKey.DATA_STUDIO -> Icons.Rounded.DataObject
+}
+
+@Composable
+fun TierBadgeChip(tier: ModuleTier, modifier: Modifier = Modifier) {
+    val pair = LocalTojiColors.current.colorsForTier(tier)
+    TojiBadgeChip(
+        text = tier.label,
+        containerColor = pair.container,
+        contentColor = pair.iconTint,
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -84,7 +116,7 @@ fun FileKindBadge(
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(13.dp))
             .background(palette.container),
         contentAlignment = Alignment.Center
     ) {
@@ -130,21 +162,22 @@ fun EmptyStateCard(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 32.dp),
+                .padding(horizontal = 24.dp, vertical = 34.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
+                    .size(60.dp)
+                    .clip(RoundedCornerShape(18.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
@@ -170,17 +203,19 @@ fun EmptyStateCard(
                 textAlign = TextAlign.Center
             )
             if (actionLabel != null && onAction != null) {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(18.dp))
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.clickable(onClick = onAction)
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onAction)
                 ) {
                     Text(
                         text = actionLabel,
                         style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
                     )
                 }
             }
@@ -203,6 +238,7 @@ fun SectionHeader(
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface
         )
         if (trailingText != null && onTrailingClick != null) {
@@ -242,8 +278,8 @@ fun SheetActionRow(
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(42.dp)
+                .clip(RoundedCornerShape(13.dp))
                 .background(containerTint),
             contentAlignment = Alignment.Center
         ) {

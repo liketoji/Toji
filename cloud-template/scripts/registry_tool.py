@@ -25,6 +25,8 @@ MODULES_DIR = ROOT / "modules"
 DIST_DIR = ROOT / "dist"
 
 ALLOWED_CATEGORIES = {"ACCESS", "EDIT", "STANDARD"}
+ALLOWED_TIERS = {"CORE", "UTILITY", "GOLD", "PRO", "INDUSTRY"}
+TIER_RANK = {"CORE": 0, "UTILITY": 1, "GOLD": 2, "PRO": 3, "INDUSTRY": 4}
 FORBIDDEN_EXTENSIONS = {
     ".dex", ".jar", ".apk", ".aab", ".so", ".dll", ".exe",
     ".class", ".bat", ".sh", ".ps1", ".wasm", ".bin"
@@ -154,6 +156,13 @@ def load_and_validate_modules(errors: list[str]) -> list[dict[str, Any]]:
             "category": category,
             "version": version,
         }
+        raw_tier = raw.get("tier")
+        if isinstance(raw_tier, str) and raw_tier.strip():
+            tier_val = raw_tier.strip().upper()
+            if tier_val not in ALLOWED_TIERS:
+                errors.append(f"{rel}: invalid tier '{tier_val}'. Allowed: {', '.join(sorted(ALLOWED_TIERS))}.")
+            else:
+                entry["tier"] = tier_val
         for opt_field in ("license", "minAppVersion"):
             val = raw.get(opt_field)
             if isinstance(val, str) and val.strip():
@@ -170,7 +179,7 @@ def load_and_validate_modules(errors: list[str]) -> list[dict[str, Any]]:
         compiled.append(entry)
 
     category_rank = {"ACCESS": 0, "STANDARD": 1, "EDIT": 2}
-    compiled.sort(key=lambda item: (category_rank.get(item["category"], 9), item["id"]))
+    compiled.sort(key=lambda item: (TIER_RANK.get(item.get("tier", "UTILITY"), 9), category_rank.get(item["category"], 9), item["id"]))
     return compiled
 
 
@@ -182,10 +191,12 @@ def render_index_html(catalog: dict[str, Any], catalog_sha: str) -> str:
     short_hash = catalog_sha[:16]
     rows = []
     for mod in catalog["modules"]:
+        tier_label = html.escape(mod.get("tier", "UTILITY"))
         rows.append(
             f"<tr>"
             f"<td><code>{html.escape(mod['id'])}</code></td>"
             f"<td><strong>{html.escape(mod['title'])}</strong><br><small>{html.escape(mod['description'])}</small></td>"
+            f"<td><span class='tier'>{tier_label}</span></td>"
             f"<td>{html.escape(mod['category'])}</td>"
             f"<td>v{html.escape(mod['version'])}</td>"
             f"<td><code>{html.escape(mod['entryHash'][:12])}…</code></td>"
@@ -200,10 +211,11 @@ def render_index_html(catalog: dict[str, Any], catalog_sha: str) -> str:
   <title>{title}</title>
   <style>
     :root {{ color-scheme: light dark; font-family: system-ui, -apple-system, sans-serif; }}
-    body {{ max-width: 920px; margin: 0 auto; padding: 2rem 1rem 4rem; line-height: 1.5; }}
-    .badge {{ display: inline-block; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.8rem; font-weight: 600; background: #0f766e22; color: #0f766e; }}
-    @media (prefers-color-scheme: dark) {{ .badge {{ background: #5eead422; color: #5eead4; }} }}
-    code {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; }}
+    body {{ max-width: 960px; margin: 0 auto; padding: 2rem 1rem 4rem; line-height: 1.5; }}
+    .badge {{ display: inline-block; padding: 0.25rem 0.65rem; border-radius: 999px; font-size: 0.8rem; font-weight: 600; background: #2F55D422; color: #2F55D4; }}
+    .tier {{ display: inline-block; padding: 0.15rem 0.45rem; border-radius: 6px; font-size: 0.72rem; font-weight: 700; background: #2F55D418; color: #2F55D4; }}
+    @media (prefers-color-scheme: dark) {{ .badge, .tier {{ background: #A9BCFF22; color: #A9BCFF; }} }}
+    code {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.86em; }}
     .links {{ display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.25rem 0; }}
     .links a {{ padding: 0.45rem 0.85rem; border: 1px solid #8884; border-radius: 10px; text-decoration: none; color: inherit; font-size: 0.9rem; }}
     table {{ width: 100%; border-collapse: collapse; margin-top: 1.5rem; font-size: 0.92rem; }}
@@ -224,7 +236,7 @@ def render_index_html(catalog: dict[str, Any], catalog_sha: str) -> str:
   </div>
   <table>
     <thead>
-      <tr><th>ID</th><th>Module</th><th>Category</th><th>Version</th><th>Hash</th></tr>
+      <tr><th>ID</th><th>Module</th><th>Tier</th><th>Category</th><th>Version</th><th>Hash</th></tr>
     </thead>
     <tbody>
       {table_rows}

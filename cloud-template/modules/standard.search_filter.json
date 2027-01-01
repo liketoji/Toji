@@ -2,8 +2,9 @@
   "id": "standard.search_filter",
   "title": "Search & Smart Filter",
   "description": "Recursive folder search, type filter chips, and sorting controls.",
+  "tier": "CORE",
   "category": "STANDARD",
   "version": "1.0.0",
   "license": "MIT",
-  "repository": "https://github.com/your-github-username/toji-modules"
+  "repository": "https://github.com/liketoji/Toji-Modules"
 }

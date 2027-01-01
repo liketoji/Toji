@@ -1,0 +1,10 @@
+{
+  "id": "pro.hex_viewer",
+  "title": "Hex & Binary Inspector",
+  "description": "Inspect raw file bytes with offset columns, hexadecimal dump & ASCII preview.",
+  "tier": "PRO",
+  "category": "STANDARD",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/liketoji/Toji-Modules"
+}

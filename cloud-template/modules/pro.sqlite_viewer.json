@@ -1,0 +1,10 @@
+{
+  "id": "pro.sqlite_viewer",
+  "title": "SQLite Table Viewer",
+  "description": "Open .db / .sqlite databases read-only offline and browse tables & rows.",
+  "tier": "PRO",
+  "category": "STANDARD",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/liketoji/Toji-Modules"
+}

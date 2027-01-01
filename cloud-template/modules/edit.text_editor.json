@@ -1,9 +1,10 @@
 {
   "id": "edit.text_editor",
   "title": "Text & Code Editor",
-  "description": "Edit .txt, .md, .json, .xml, and code files with line numbers, undo, and find.",
+  "description": "Edit notes, JSON, XML, Markdown & source code with line numbers, undo & find.",
+  "tier": "UTILITY",
   "category": "EDIT",
   "version": "1.0.0",
   "license": "MIT",
-  "repository": "https://github.com/your-github-username/toji-modules"
+  "repository": "https://github.com/liketoji/Toji-Modules"
 }

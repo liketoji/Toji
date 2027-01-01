@@ -1,0 +1,10 @@
+{
+  "id": "pro.markdown_studio",
+  "title": "Markdown Live Preview",
+  "description": "Render .md headings, lists, checkboxes, quotes & code blocks 100% offline.",
+  "tier": "PRO",
+  "category": "EDIT",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/liketoji/Toji-Modules"
+}

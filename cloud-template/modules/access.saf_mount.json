@@ -1,9 +1,10 @@
 {
   "id": "access.saf_mount",
   "title": "External Folder Mount",
-  "description": "Connect any device folder safely using Android's Storage Access Framework.",
+  "description": "Connect real device folders safely using guided Storage Access Framework.",
+  "tier": "CORE",
   "category": "ACCESS",
   "version": "1.0.0",
   "license": "MIT",
-  "repository": "https://github.com/your-github-username/toji-modules"
+  "repository": "https://github.com/liketoji/Toji-Modules"
 }

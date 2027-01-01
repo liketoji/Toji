@@ -45,10 +45,31 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 
 enum class AppTab {
     FILES,
+    TOOLS,
     MODULES
+}
+
+enum class PendingAccessAction {
+    MOUNT_FOLDER,
+    IMPORT_FILE,
+    IMPORT_PHOTO
+}
+
+sealed interface ActiveToolOverlay {
+    data class PdfReader(val entry: FileEntry) : ActiveToolOverlay
+    data class MediaPlayer(val entry: FileEntry) : ActiveToolOverlay
+    data class ImageConverter(val entry: FileEntry?) : ActiveToolOverlay
+    data class TextDiff(val initialLeft: String = "", val initialRight: String = "") : ActiveToolOverlay
+    data class HexViewer(val entry: FileEntry) : ActiveToolOverlay
+    data class MarkdownPreview(val title: String, val initialMarkdown: String) : ActiveToolOverlay
+    data class SqliteViewer(val entry: FileEntry) : ActiveToolOverlay
+    data object RegexLab : ActiveToolOverlay
+    data class HtmlSandbox(val title: String, val initialHtml: String) : ActiveToolOverlay
+    data class DataStudio(val initialInput: String = "") : ActiveToolOverlay
 }
 
 enum class CloudFetchPhase {
@@ -57,11 +78,6 @@ enum class CloudFetchPhase {
     LOADED,
     EMPTY_NOT_FOUND,
     ERROR
-}
-
-enum class ShellFeedbackSignal {
-    SUCCESS,
-    WARNING
 }
 
 data class CloudFetchUiState(
@@ -207,11 +223,23 @@ class TojiViewModel(
     private val _batchRenameTargets = MutableStateFlow<List<FileEntry>?>(null)
     val batchRenameTargets: StateFlow<List<FileEntry>?> = _batchRenameTargets.asStateFlow()
 
+    private val _showFetchSheet = MutableStateFlow(false)
+    val showFetchSheet: StateFlow<Boolean> = _showFetchSheet.asStateFlow()
+
+    private val _showSafetyGuide = MutableStateFlow(false)
+    val showSafetyGuide: StateFlow<Boolean> = _showSafetyGuide.asStateFlow()
+
+    private val _pendingAccessAction = MutableStateFlow<PendingAccessAction?>(null)
+    val pendingAccessAction: StateFlow<PendingAccessAction?> = _pendingAccessAction.asStateFlow()
+
+    private val _activeTool = MutableStateFlow<ActiveToolOverlay?>(null)
+    val activeTool: StateFlow<ActiveToolOverlay?> = _activeTool.asStateFlow()
+
+    val localWorkspaceDir: File
+        get() = localStorage.workspaceRootDir
+
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
-
-    private val _feedbackSignals = MutableSharedFlow<ShellFeedbackSignal>(extraBufferCapacity = 8)
-    val feedbackSignals: SharedFlow<ShellFeedbackSignal> = _feedbackSignals.asSharedFlow()
 
     init {
         viewModelScope.launch {
@@ -256,6 +284,66 @@ class TojiViewModel(
         }
     }
 
+    fun openFetchSheet() {
+        _showFetchSheet.value = true
+    }
+
+    fun dismissFetchSheet() {
+        _showFetchSheet.value = false
+    }
+
+    fun openSafetyGuide() {
+        _showSafetyGuide.value = true
+    }
+
+    fun dismissSafetyGuide() {
+        _showSafetyGuide.value = false
+    }
+
+    fun requestAccessAction(action: PendingAccessAction) {
+        _pendingAccessAction.value = action
+    }
+
+    fun dismissAccessNotice() {
+        _pendingAccessAction.value = null
+    }
+
+    fun unmountRoot(rootId: String) {
+        viewModelScope.launch {
+            repository.removeMountedRoot(rootId)
+            emitMessage("Folder disconnected safely")
+        }
+    }
+
+    fun loadManifestFromStorageBytes(bytes: ByteArray, displayName: String) {
+        viewModelScope.launch {
+            gitHubLoader.loadManifestFromLocalBytes(bytes, displayName)
+                .onSuccess { manifest ->
+                    repository.saveSource(manifest)
+                    _cloudFetchState.update {
+                        it.copy(
+                            phase = CloudFetchPhase.LOADED,
+                            manifests = listOf(manifest),
+                            statusMessage = null
+                        )
+                    }
+                    _showFetchSheet.value = true
+                    emitMessage("Loaded ${manifest.modules.size} module entries from $displayName")
+                }
+                .onFailure { err ->
+                    _cloudFetchState.update {
+                        it.copy(
+                            phase = CloudFetchPhase.ERROR,
+                            manifests = emptyList(),
+                            statusMessage = err.message ?: "Invalid module manifest JSON"
+                        )
+                    }
+                    _showFetchSheet.value = true
+                    emitMessage(err.message ?: "Could not load manifest JSON")
+                }
+        }
+    }
+
     // --- Cloud Fetch from GitHub Repo (Explicit only, never auto-fetched) ---
 
     fun updateRepoTarget(input: String) {
@@ -276,7 +364,6 @@ class TojiViewModel(
                     statusMessage = "Offline. Connect to the internet and tap Fetch."
                 )
             }
-            _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
             return
         }
 
@@ -298,7 +385,6 @@ class TojiViewModel(
                     statusMessage = "Plain http:// URLs are blocked for security. Use https:// instead."
                 )
             }
-            _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
             return
         }
 
@@ -326,9 +412,6 @@ class TojiViewModel(
                                 } else null
                             )
                         }
-                        _feedbackSignals.tryEmit(
-                            if (hasMismatch) ShellFeedbackSignal.WARNING else ShellFeedbackSignal.SUCCESS
-                        )
                     } else {
                         _cloudFetchState.update {
                             it.copy(
@@ -342,7 +425,6 @@ class TojiViewModel(
                                 }
                             )
                         }
-                        _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
                     }
                 }
                 .onFailure { err ->
@@ -357,7 +439,6 @@ class TojiViewModel(
                             }
                         )
                     }
-                    _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
                 }
         }
     }
@@ -377,12 +458,11 @@ class TojiViewModel(
             _cloudFetchState.value.manifests.find { it.sourceUrl == url }
         }
         if (matchingManifest?.integrityStatus == IntegrityStatus.MISMATCH) {
-            _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
             emitMessage("Blocked: SHA-256 mismatch on manifest")
             return
         }
-        if (!networkMonitor.isOnlineNow() && sourceUrl == null) {
-            _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
+        val isLocalImport = matchingManifest?.isLocalImport == true || sourceUrl?.startsWith("local://") == true
+        if (!networkMonitor.isOnlineNow() && sourceUrl == null && !isLocalImport) {
             emitMessage("Connect to the internet to install modules")
             return
         }
@@ -390,32 +470,39 @@ class TojiViewModel(
             val hadNone = installedModuleIds.value.isEmpty()
             repository.setModuleInstalled(moduleId, installed = true, sourceUrl = sourceUrl)
             val title = ModuleRegistry.byId(moduleId)?.title ?: moduleId
-            _feedbackSignals.tryEmit(ShellFeedbackSignal.SUCCESS)
             emitMessage("Installed $title")
-            if (hadNone && (moduleId == ModuleIds.LOCAL_ACCESS || moduleId == ModuleIds.SAF_MOUNT)) {
-                _currentTab.value = AppTab.FILES
-                refreshBrowser()
+            if (hadNone) {
+                _showFetchSheet.value = false
+                if (moduleId == ModuleIds.LOCAL_ACCESS || moduleId == ModuleIds.SAF_MOUNT) {
+                    _currentTab.value = AppTab.FILES
+                    refreshBrowser()
+                } else if (ModuleRegistry.byId(moduleId)?.isStandaloneTool == true) {
+                    _currentTab.value = AppTab.TOOLS
+                }
             }
         }
     }
 
     fun installAllSupportedFromManifest(manifest: RemoteModuleManifest) {
         if (manifest.integrityStatus == IntegrityStatus.MISMATCH) {
-            _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
             emitMessage("Blocked: SHA-256 mismatch on ${manifest.name}")
             return
         }
         viewModelScope.launch {
+            val hadNone = installedModuleIds.value.isEmpty()
             var count = 0
             manifest.modules.filter { it.isSupportedByApp }.forEach { remote ->
                 repository.setModuleInstalled(remote.id, installed = true, sourceUrl = manifest.sourceUrl)
                 count++
             }
             if (count > 0) {
-                _feedbackSignals.tryEmit(ShellFeedbackSignal.SUCCESS)
+                _showFetchSheet.value = false
                 emitMessage("Installed $count module${if (count == 1) "" else "s"} from ${manifest.name}")
+                if (hadNone && (manifest.modules.any { it.id == ModuleIds.LOCAL_ACCESS || it.id == ModuleIds.SAF_MOUNT })) {
+                    _currentTab.value = AppTab.FILES
+                    refreshBrowser()
+                }
             } else {
-                _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
                 emitMessage("No compatible module IDs found in this manifest")
             }
         }
@@ -454,6 +541,10 @@ class TojiViewModel(
             _archiveSheet.value = null
             _inspectorSheet.value = null
             _batchRenameTargets.value = null
+            _activeTool.value = null
+            _showFetchSheet.value = false
+            _showSafetyGuide.value = false
+            _pendingAccessAction.value = null
             _currentTab.value = AppTab.MODULES
             emitMessage("All modules removed — back to barebone")
         }
@@ -646,26 +737,141 @@ class TojiViewModel(
             navigateToPath(entry.pathOrUri)
             return
         }
-        when (entry.kind) {
-            FileKind.TEXT -> {
+        val lower = entry.name.lowercase()
+        when {
+            lower.endsWith(".pdf") && isModuleInstalled(ModuleIds.PDF_VIEWER) -> {
+                _activeTool.value = ActiveToolOverlay.PdfReader(entry)
+                recordRecent(entry)
+            }
+            (entry.kind == FileKind.AUDIO || entry.kind == FileKind.VIDEO) && isModuleInstalled(ModuleIds.MEDIA_PLAYER) -> {
+                _activeTool.value = ActiveToolOverlay.MediaPlayer(entry)
+                recordRecent(entry)
+            }
+            (lower.endsWith(".db") || lower.endsWith(".sqlite") || lower.endsWith(".sqlite3")) &&
+                isModuleInstalled(ModuleIds.SQLITE_VIEWER) -> {
+                _activeTool.value = ActiveToolOverlay.SqliteViewer(entry)
+                recordRecent(entry)
+            }
+            (lower.endsWith(".md") || lower.endsWith(".markdown")) && isModuleInstalled(ModuleIds.MARKDOWN_STUDIO) -> {
+                openMarkdownPreview(entry)
+            }
+            (lower.endsWith(".html") || lower.endsWith(".htm")) && isModuleInstalled(ModuleIds.HTML_SANDBOX) -> {
+                openHtmlSandbox(entry)
+            }
+            (lower.endsWith(".json") || lower.endsWith(".csv")) && isModuleInstalled(ModuleIds.DATA_CONVERTER) -> {
+                openDataStudio(entry)
+            }
+            entry.kind == FileKind.TEXT -> {
                 if (isModuleInstalled(ModuleIds.TEXT_EDITOR)) openTextEditor(entry)
+                else if (isModuleInstalled(ModuleIds.HEX_VIEWER)) openHexViewer(entry)
                 else emitMessage("Install Text & Code Editor to edit this file")
             }
-            FileKind.IMAGE -> {
+            entry.kind == FileKind.IMAGE -> {
                 if (isModuleInstalled(ModuleIds.IMAGE_VIEWER)) {
                     _imageViewerEntry.value = entry
                     recordRecent(entry)
+                } else if (isModuleInstalled(ModuleIds.IMAGE_CONVERTER)) {
+                    openImageConverter(entry)
                 } else emitMessage("Install Image Previewer to view images")
             }
-            FileKind.ARCHIVE -> {
+            entry.kind == FileKind.ARCHIVE -> {
                 if (isModuleInstalled(ModuleIds.ARCHIVE_ZIP)) openArchiveInspector(entry)
                 else emitMessage("Install Archive Studio (ZIP) to inspect archives")
             }
             else -> {
-                if (isModuleInstalled(ModuleIds.INSPECTOR_HASH)) openInspector(entry)
+                if (isModuleInstalled(ModuleIds.HEX_VIEWER)) openHexViewer(entry)
+                else if (isModuleInstalled(ModuleIds.INSPECTOR_HASH)) openInspector(entry)
                 else emitMessage("Install a compatible module to open this file")
             }
         }
+    }
+
+    // --- Gold / Pro / Industry Offline Tools ---
+
+    fun launchStandaloneTool(moduleId: String) {
+        when (moduleId) {
+            ModuleIds.IMAGE_CONVERTER -> _activeTool.value = ActiveToolOverlay.ImageConverter(null)
+            ModuleIds.TEXT_DIFF -> _activeTool.value = ActiveToolOverlay.TextDiff()
+            ModuleIds.MARKDOWN_STUDIO -> _activeTool.value = ActiveToolOverlay.MarkdownPreview(
+                title = "Markdown Studio",
+                initialMarkdown = "# Offline Note\n\nWrite Markdown here and tap **Preview** to render locally.\n\n- [x] Works 100% offline\n- [ ] Save or share when ready"
+            )
+            ModuleIds.REGEX_LAB -> _activeTool.value = ActiveToolOverlay.RegexLab
+            ModuleIds.HTML_SANDBOX -> _activeTool.value = ActiveToolOverlay.HtmlSandbox(
+                title = "HTML & JS Sandbox",
+                initialHtml = ""
+            )
+            ModuleIds.DATA_CONVERTER -> _activeTool.value = ActiveToolOverlay.DataStudio()
+            else -> emitMessage("Open a file from the Files tab to use this module")
+        }
+    }
+
+    fun openHexViewer(entry: FileEntry) {
+        _activeTool.value = ActiveToolOverlay.HexViewer(entry)
+        recordRecent(entry)
+    }
+
+    fun openImageConverter(entry: FileEntry) {
+        _activeTool.value = ActiveToolOverlay.ImageConverter(entry)
+        recordRecent(entry)
+    }
+
+    fun openTextDiffWithFile(entry: FileEntry) {
+        val root = storageRoots.value.find { it.id == entry.rootId } ?: _browserState.value.activeRoot
+        viewModelScope.launch {
+            val content = providerFor(root).readText(entry).getOrDefault("")
+            _activeTool.value = ActiveToolOverlay.TextDiff(initialLeft = content, initialRight = content)
+            recordRecent(entry)
+        }
+    }
+
+    private fun openMarkdownPreview(entry: FileEntry) {
+        val root = storageRoots.value.find { it.id == entry.rootId } ?: _browserState.value.activeRoot
+        viewModelScope.launch {
+            providerFor(root).readText(entry)
+                .onSuccess { text ->
+                    _activeTool.value = ActiveToolOverlay.MarkdownPreview(entry.name, text)
+                    recordRecent(entry)
+                }
+                .onFailure {
+                    if (isModuleInstalled(ModuleIds.TEXT_EDITOR)) openTextEditor(entry)
+                    else emitMessage(it.message ?: "Could not open Markdown file")
+                }
+        }
+    }
+
+    private fun openHtmlSandbox(entry: FileEntry) {
+        val root = storageRoots.value.find { it.id == entry.rootId } ?: _browserState.value.activeRoot
+        viewModelScope.launch {
+            providerFor(root).readText(entry)
+                .onSuccess { text ->
+                    _activeTool.value = ActiveToolOverlay.HtmlSandbox(entry.name, text)
+                    recordRecent(entry)
+                }
+                .onFailure {
+                    if (isModuleInstalled(ModuleIds.TEXT_EDITOR)) openTextEditor(entry)
+                    else emitMessage(it.message ?: "Could not open HTML file")
+                }
+        }
+    }
+
+    private fun openDataStudio(entry: FileEntry) {
+        val root = storageRoots.value.find { it.id == entry.rootId } ?: _browserState.value.activeRoot
+        viewModelScope.launch {
+            providerFor(root).readText(entry)
+                .onSuccess { text ->
+                    _activeTool.value = ActiveToolOverlay.DataStudio(initialInput = text)
+                    recordRecent(entry)
+                }
+                .onFailure {
+                    if (isModuleInstalled(ModuleIds.TEXT_EDITOR)) openTextEditor(entry)
+                    else emitMessage(it.message ?: "Could not open data file")
+                }
+        }
+    }
+
+    fun closeActiveTool() {
+        _activeTool.value = null
     }
 
     private fun recordRecent(entry: FileEntry) {

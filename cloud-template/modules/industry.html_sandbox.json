@@ -1,0 +1,10 @@
+{
+  "id": "industry.html_sandbox",
+  "title": "HTML & JS Live Runner",
+  "description": "Run HTML, CSS & JS safely in an offline, network-isolated preview sandbox.",
+  "tier": "INDUSTRY",
+  "category": "EDIT",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/liketoji/Toji-Modules"
+}

@@ -2,8 +2,9 @@
   "id": "standard.file_ops",
   "title": "Standard File Ops",
   "description": "Create folders & notes, rename, copy, move, share, and safely delete files.",
+  "tier": "CORE",
   "category": "STANDARD",
   "version": "1.0.0",
   "license": "MIT",
-  "repository": "https://github.com/your-github-username/toji-modules"
+  "repository": "https://github.com/liketoji/Toji-Modules"
 }

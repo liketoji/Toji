@@ -1,0 +1,10 @@
+{
+  "id": "gold.text_diff",
+  "title": "Text & File Diff",
+  "description": "Compare two snippets or files side-by-side to spot added & removed lines.",
+  "tier": "GOLD",
+  "category": "STANDARD",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/liketoji/Toji-Modules"
+}

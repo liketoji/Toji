@@ -1,9 +1,10 @@
 {
   "id": "edit.archive_zip",
   "title": "Archive Studio (ZIP)",
-  "description": "Compress selected files into .zip archives, peek inside, and extract safely.",
+  "description": "Compress files into .zip archives, peek inside, and extract safely offline.",
+  "tier": "UTILITY",
   "category": "EDIT",
   "version": "1.0.0",
   "license": "MIT",
-  "repository": "https://github.com/your-github-username/toji-modules"
+  "repository": "https://github.com/liketoji/Toji-Modules"
 }

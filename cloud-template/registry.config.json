@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "name": "Toji Official Modules",
-  "author": "your-github-username",
-  "description": "Declarative module manifest catalog for the Toji Android file explorer.",
-  "homepage": "https://your-github-username.github.io/toji-modules/",
-  "repository": "https://github.com/your-github-username/toji-modules"
+  "author": "liketoji",
+  "description": "Declarative 5-tier offline module catalog for the Toji Android file explorer.",
+  "homepage": "https://liketoji.github.io/Toji-Modules/",
+  "repository": "https://github.com/liketoji/Toji-Modules"
 }

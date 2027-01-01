@@ -1,9 +1,10 @@
 {
   "id": "standard.bookmarks_recents",
   "title": "Pins & Recents",
-  "description": "Pin favorite folders and keep local history of recently opened files.",
+  "description": "Pin favorite folders and keep offline history of recently opened files.",
+  "tier": "CORE",
   "category": "STANDARD",
   "version": "1.0.0",
   "license": "MIT",
-  "repository": "https://github.com/your-github-username/toji-modules"
+  "repository": "https://github.com/liketoji/Toji-Modules"
 }

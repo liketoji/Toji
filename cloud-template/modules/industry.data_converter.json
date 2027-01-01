@@ -1,0 +1,10 @@
+{
+  "id": "industry.data_converter",
+  "title": "JSON / CSV Studio",
+  "description": "Format, minify, validate JSON and convert between JSON & CSV completely offline.",
+  "tier": "INDUSTRY",
+  "category": "EDIT",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/liketoji/Toji-Modules"
+}

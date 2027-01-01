@@ -1,0 +1,10 @@
+{
+  "id": "gold.image_converter",
+  "title": "Image Converter",
+  "description": "Convert images between PNG, JPEG & WebP offline with quality & resize sliders.",
+  "tier": "GOLD",
+  "category": "EDIT",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/liketoji/Toji-Modules"
+}
