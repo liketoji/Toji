@@ -49,8 +49,12 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.GppBad
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
@@ -79,12 +83,15 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.remote.FetchTargetKind
 import com.example.data.remote.GitHubModuleLoader
+import com.example.data.remote.IntegrityStatus
 import com.example.data.remote.NetworkStatus
 import com.example.data.remote.RemoteModuleManifest
 import com.example.ui.CloudFetchPhase
@@ -172,18 +179,11 @@ fun BareboneSetupScreen(
                 modifier = Modifier.testTag("live_connected_widget")
             )
 
-            // Optional GitHub repo/username target (blank searches GitHub cloud for toji-modules)
-            OutlinedTextField(
+            // GitHub repo, username, or direct custom HTTPS server URL
+            RegistryTargetField(
                 value = fetchState.repoTargetInput,
+                targetKind = fetchState.targetKind,
                 onValueChange = onRepoTargetChange,
-                label = { Text("GitHub Repo or Username (optional)") },
-                placeholder = { Text("owner/toji-modules") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("github_target_input")
@@ -225,6 +225,74 @@ fun BareboneSetupScreen(
             )
         }
     }
+}
+
+/**
+ * Shared registry input supporting blank public GitHub search, owner/repo shorthand,
+ * or a direct custom HTTPS server URL (with instant warning for plain HTTP).
+ */
+@Composable
+fun RegistryTargetField(
+    value: String,
+    targetKind: FetchTargetKind,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isInsecure = targetKind == FetchTargetKind.INSECURE_HTTP
+    val helperText = when (targetKind) {
+        FetchTargetKind.PUBLIC_SEARCH -> "Blank searches public GitHub repos tagged toji-modules"
+        FetchTargetKind.GITHUB_REPO -> "GitHub repository • checks Pages & raw manifests"
+        FetchTargetKind.CUSTOM_HTTPS -> "Custom HTTPS server • verifies companion checksums.json"
+        FetchTargetKind.INSECURE_HTTP -> "HTTPS required — plain http:// URLs are blocked"
+    }
+    val helperColor = when (targetKind) {
+        FetchTargetKind.INSECURE_HTTP -> MaterialTheme.colorScheme.error
+        FetchTargetKind.CUSTOM_HTTPS -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text("GitHub Repo or HTTPS Server URL") },
+        placeholder = { Text("owner/toji-modules or https://...") },
+        isError = isInsecure,
+        singleLine = true,
+        supportingText = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                if (targetKind == FetchTargetKind.CUSTOM_HTTPS) {
+                    Icon(
+                        imageVector = Icons.Rounded.Public,
+                        contentDescription = null,
+                        tint = helperColor,
+                        modifier = Modifier.size(13.dp)
+                    )
+                } else if (isInsecure) {
+                    Icon(
+                        imageVector = Icons.Rounded.GppBad,
+                        contentDescription = null,
+                        tint = helperColor,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+                Text(
+                    text = helperText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = helperColor
+                )
+            }
+        },
+        shape = RoundedCornerShape(14.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            errorBorderColor = MaterialTheme.colorScheme.error
+        ),
+        modifier = modifier
+    )
 }
 
 /**
@@ -433,10 +501,16 @@ fun CloudFetchResultsSection(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             fetchState.manifests.forEach { manifest ->
+                val isMismatch = manifest.integrityStatus == IntegrityStatus.MISMATCH
+                val isVerified = manifest.integrityStatus == IntegrityStatus.VERIFIED
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (isMismatch) MaterialTheme.colorScheme.error.copy(alpha = 0.65f)
+                        else MaterialTheme.colorScheme.outlineVariant
+                    )
                 ) {
                     Column(
                         modifier = Modifier
@@ -455,10 +529,17 @@ fun CloudFetchResultsSection(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.CloudDone,
+                                    imageVector = when {
+                                        isMismatch -> Icons.Rounded.GppBad
+                                        isVerified -> Icons.Rounded.VerifiedUser
+                                        else -> Icons.Rounded.CloudDone
+                                    },
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = when {
+                                        isMismatch -> MaterialTheme.colorScheme.error
+                                        else -> MaterialTheme.colorScheme.primary
+                                    },
+                                    modifier = Modifier.size(22.dp)
                                 )
                                 Column {
                                     Text(
@@ -478,12 +559,13 @@ fun CloudFetchResultsSection(
                                     )
                                 }
                             }
-                            if (manifest.modules.any { it.isSupportedByApp && it.id !in installedIds }) {
+                            if (!isMismatch && manifest.modules.any { it.isSupportedByApp && it.id !in installedIds }) {
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
                                     color = MaterialTheme.colorScheme.primaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier
+                                        .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable { onInstallAll(manifest) }
                                 ) {
@@ -493,6 +575,88 @@ fun CloudFetchResultsSection(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                                     )
                                 }
+                            }
+                        }
+
+                        // SHA-256 Integrity Row + Origin Pill
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            when (manifest.integrityStatus) {
+                                IntegrityStatus.VERIFIED -> TojiBadgeChip(
+                                    text = "Verified SHA-256",
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                IntegrityStatus.HASH_LOGGED -> TojiBadgeChip(
+                                    text = "Hash Logged",
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                IntegrityStatus.MISMATCH -> TojiBadgeChip(
+                                    text = "Digest Mismatch",
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                            if (manifest.isCustomServer) {
+                                TojiBadgeChip(
+                                    text = "Custom HTTPS",
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
+                            if (manifest.contentSha256.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            CoreFeedbackEngine.performTap(context, view)
+                                            clipboard.setText(AnnotatedString(manifest.contentSha256))
+                                            onCopied("Copied full SHA-256 digest")
+                                        }
+                                        .testTag("copy_sha256_chip")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Fingerprint,
+                                            contentDescription = "Copy full SHA-256 hash",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = manifest.shortSha256,
+                                            fontFamily = JetBrainsMono,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (isMismatch) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "The fetched catalog does not match the server's published SHA-256 checksum. Installation is blocked for your safety.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(10.dp)
+                                )
                             }
                         }
 
@@ -524,6 +688,13 @@ fun CloudFetchResultsSection(
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
                                 when {
+                                    isMismatch -> {
+                                        TojiBadgeChip(
+                                            text = "Blocked",
+                                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                    }
                                     !remote.isSupportedByApp -> {
                                         TojiBadgeChip(
                                             text = "Unsupported",
@@ -555,6 +726,7 @@ fun CloudFetchResultsSection(
                                             color = MaterialTheme.colorScheme.primary,
                                             contentColor = MaterialTheme.colorScheme.onPrimary,
                                             modifier = Modifier
+                                                .minimumInteractiveComponentSize()
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .clickable { onInstallModule(remote.id, manifest.sourceUrl) }
                                                 .testTag("cloud_install_${remote.id}")

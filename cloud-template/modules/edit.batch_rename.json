@@ -1,0 +1,9 @@
+{
+  "id": "edit.batch_rename",
+  "title": "Batch Renamer",
+  "description": "Rename multiple files at once with prefix, suffix, replace, and numbering.",
+  "category": "EDIT",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/your-github-username/toji-modules"
+}

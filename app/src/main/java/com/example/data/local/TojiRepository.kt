@@ -72,7 +72,10 @@ class TojiRepository(
                 displayName = manifest.name,
                 author = manifest.author,
                 moduleCount = manifest.modules.size,
-                lastFetchedAt = System.currentTimeMillis()
+                lastFetchedAt = System.currentTimeMillis(),
+                contentSha256 = manifest.contentSha256,
+                integrityStatus = manifest.integrityStatus.name,
+                isCustomServer = manifest.isCustomServer
             )
         )
     }

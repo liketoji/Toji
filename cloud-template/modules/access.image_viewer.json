@@ -1,0 +1,9 @@
+{
+  "id": "access.image_viewer",
+  "title": "Image Previewer",
+  "description": "In-app image viewer with pinch-to-zoom, pan controls, and metadata footer.",
+  "category": "ACCESS",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/your-github-username/toji-modules"
+}

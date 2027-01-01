@@ -20,14 +20,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +59,7 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.TojiBadgeChip
 import com.example.ui.components.iconForModule
 import com.example.ui.feedback.CoreFeedbackEngine
+import com.example.ui.theme.JetBrainsMono
 
 @Composable
 fun ModulesScreen(
@@ -183,17 +184,10 @@ fun ModulesScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedTextField(
+                    RegistryTargetField(
                         value = fetchState.repoTargetInput,
+                        targetKind = fetchState.targetKind,
                         onValueChange = onRepoTargetChange,
-                        label = { Text("GitHub Repo or Username (optional)") },
-                        placeholder = { Text("owner/toji-modules") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
                     MediumFetchButton(
@@ -243,6 +237,8 @@ fun ModulesScreen(
                 SectionHeader(title = "Saved GitHub Sources")
             }
             items(savedSources, key = { it.normalizedUrl }) { source ->
+                val isVerified = source.integrityStatus == "VERIFIED"
+                val isMismatch = source.integrityStatus == "MISMATCH"
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -255,19 +251,53 @@ fun ModulesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Link,
+                            imageVector = when {
+                                isVerified -> Icons.Rounded.VerifiedUser
+                                isMismatch -> Icons.Rounded.GppBad
+                                else -> Icons.Rounded.Link
+                            },
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = if (isMismatch) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             Text(source.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 text = "${source.author} • ${source.moduleCount} entries",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (isVerified) {
+                                    TojiBadgeChip(
+                                        text = "Verified",
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                                if (source.isCustomServer) {
+                                    TojiBadgeChip(
+                                        text = "Custom HTTPS",
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                                if (source.contentSha256.length >= 10) {
+                                    Text(
+                                        text = source.contentSha256.take(10),
+                                        fontFamily = JetBrainsMono,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                         IconButton(
                             onClick = {

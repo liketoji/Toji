@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "module_states")
@@ -26,7 +28,10 @@ data class ModuleSourceEntity(
     val displayName: String,
     val author: String,
     val moduleCount: Int,
-    val lastFetchedAt: Long = System.currentTimeMillis()
+    val lastFetchedAt: Long = System.currentTimeMillis(),
+    val contentSha256: String = "",
+    val integrityStatus: String = "HASH_LOGGED",
+    val isCustomServer: Boolean = false
 )
 
 @Entity(tableName = "bookmarks")
@@ -132,7 +137,7 @@ interface RecentFileDao {
         MountedRootEntity::class,
         RecentFileEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class TojiDatabase : RoomDatabase() {
@@ -146,6 +151,14 @@ abstract class TojiDatabase : RoomDatabase() {
         @Volatile
         private var instance: TojiDatabase? = null
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE module_sources ADD COLUMN contentSha256 TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE module_sources ADD COLUMN integrityStatus TEXT NOT NULL DEFAULT 'HASH_LOGGED'")
+                db.execSQL("ALTER TABLE module_sources ADD COLUMN isCustomServer INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): TojiDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -153,6 +166,7 @@ abstract class TojiDatabase : RoomDatabase() {
                     TojiDatabase::class.java,
                     "toji_local.db"
                 )
+                    .addMigrations(MIGRATION_2_3)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }

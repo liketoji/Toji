@@ -1,0 +1,9 @@
+{
+  "id": "access.local_workspace",
+  "title": "Local Workspace",
+  "description": "Private sandboxed file storage inside Toji with zero extra permissions.",
+  "category": "ACCESS",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/your-github-username/toji-modules"
+}

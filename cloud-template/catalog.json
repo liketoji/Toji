@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 2,
+  "name": "Toji Official Modules",
+  "author": "your-github-username",
+  "description": "Declarative module manifest catalog for the Toji Android file explorer.",
+  "generatedAt": "2026-12-31T12:29:11Z",
+  "modules": [
+    {
+      "id": "access.image_viewer",
+      "title": "Image Previewer",
+      "description": "In-app image viewer with pinch-to-zoom, pan controls, and metadata footer.",
+      "category": "ACCESS",
+      "version": "1.0.0",
+      "license": "MIT",
+      "repository": "https://github.com/your-github-username/toji-modules",
+      "entryHash": "cb1b23fea3a178c2960aa09a474d38b70dc3186f9cc78131ca8dc524057e1f1c"
+    },
+    {
+      "id": "access.local_workspace",
+      "title": "Local Workspace",
+      "description": "Private sandboxed file storage inside Toji with zero extra permissions.",
+      "category": "ACCESS",
+      "version": "1.0.0",
+      "license": "MIT",
+      "repository": "https://github.com/your-github-username/toji-modules",
+      "entryHash": "a1bc8c507fa938e8490d019a82d3ecab2beb536c6be43ee69eed854b76b4ba25"
+    },
+    {
+      "id": "access.saf_mount",
+      "title": "External Folder Mount",
+      "description": "Connect any device folder safely using Android's Storage Access Framework.",
+      "category": "ACCESS",
+      "version": "1.0.0",
+      "license": "MIT",
+      "repository": "https://github.com/your-github-username/toji-modules",
+      "entryHash": "93409ca452011269a94944133460c9c2a5c2edfd1c9d12d906d917865809a7af"
+    },
+    {
+      "id": "standard.bookmarks_recents",
+      "title": "Pins & Recents",
+      "description": "Pin favorite folders and keep local history of recently opened files.",
+      "category": "STANDARD",
+      "version": "1.0.0",
+      "license": "MIT",
+      "repository": "https://github.com/your-github-username/toji-modules",
+      "entryHash": "5273ba39e10f0b5e1b447f2594a5b36258dfcfa4b88a579ecc0ea5c0d3e1e41d"
+    },
+    {
+      "id": "standard.file_ops",
+      "title": "Standard File Ops",
+      "description": "Create folders & notes, rename, copy, move, share, and safely delete files.",
+      "category": "STANDARD",
+      "version": "1.0.0",
+      "license": "MIT",
+      "repository": "https://github.com/your-github-username/toji-modules",
+      "entryHash": "46ab987a0ebae85ff4622a757d02e2f2afb9b2019b8a2e596789825b6362d039"
+    },
+    {
+      "id": "standard.inspector_hash",
+      "title": "Inspector & Checksum",
+      "description": "View exact bytes, MIME type, access flags, and real MD5 & SHA-256 hashes.",
+      "category": "STANDARD",
+      "version": "1.0.0",
+      "license": "MIT",
+      "repository": "https://github.com/your-github-username/toji-modules",
+      "entryHash": "e6b8e844a90a2700cf0e93782edba0646dab41c1634b27fc4056d143ad3d987e"
+    },
+    {
+      "id": "standard.search_filter",
+      "title": "Search & Smart Filter",
+      "description": "Recursive folder search, type filter chips, and sorting controls.",
+      "category": "STANDARD",
+      "version": "1.0.0",
+      "license": "MIT",
+      "repository": "https://github.com/your-github-username/toji-modules",
+      "entryHash": "9842262cb29e3b3f3e65f26981cb745c77ee1e401d777a3e96becbc795235503"
+    },
+    {
+      "id": "edit.archive_zip",
+      "title": "Archive Studio (ZIP)",
+      "description": "Compress selected files into .zip archives, peek inside, and extract safely.",
+      "category": "EDIT",
+      "version": "1.0.0",
+      "license": "MIT",
+      "repository": "https://github.com/your-github-username/toji-modules",
+      "entryHash": "85c6e064c49a6d045dabd2a99209ace31110eb23c63a2b4b46dfe8ee37dc7663"
+    },
+    {
+      "id": "edit.batch_rename",
+      "title": "Batch Renamer",
+      "description": "Rename multiple files at once with prefix, suffix, replace, and numbering.",
+      "category": "EDIT",
+      "version": "1.0.0",
+      "license": "MIT",
+      "repository": "https://github.com/your-github-username/toji-modules",
+      "entryHash": "9732370e06a194231e1d96ecd782483c2bd37966950c1aea32ba3649ef5fc93c"
+    },
+    {
+      "id": "edit.text_editor",
+      "title": "Text & Code Editor",
+      "description": "Edit .txt, .md, .json, .xml, and code files with line numbers, undo, and find.",
+      "category": "EDIT",
+      "version": "1.0.0",
+      "license": "MIT",
+      "repository": "https://github.com/your-github-username/toji-modules",
+      "entryHash": "45aa0222d507a77b4432a31a3b125fcc213e6b82b89c473d8f65b315dce20fd9"
+    }
+  ],
+  "homepage": "https://your-github-username.github.io/toji-modules/",
+  "repository": "https://github.com/your-github-username/toji-modules"
+}

@@ -22,7 +22,9 @@ import com.example.core.modules.RegisteredModuleState
 import com.example.data.local.BookmarkEntity
 import com.example.data.local.ModuleSourceEntity
 import com.example.data.local.TojiRepository
+import com.example.data.remote.FetchTargetKind
 import com.example.data.remote.GitHubModuleLoader
+import com.example.data.remote.IntegrityStatus
 import com.example.data.remote.NetworkMonitor
 import com.example.data.remote.NetworkStatus
 import com.example.data.remote.RemoteModuleManifest
@@ -64,6 +66,7 @@ enum class ShellFeedbackSignal {
 
 data class CloudFetchUiState(
     val repoTargetInput: String = "",
+    val targetKind: FetchTargetKind = FetchTargetKind.PUBLIC_SEARCH,
     val phase: CloudFetchPhase = CloudFetchPhase.IDLE,
     val manifests: List<RemoteModuleManifest> = emptyList(),
     val statusMessage: String? = null,
@@ -257,7 +260,10 @@ class TojiViewModel(
 
     fun updateRepoTarget(input: String) {
         _cloudFetchState.update {
-            it.copy(repoTargetInput = input)
+            it.copy(
+                repoTargetInput = input,
+                targetKind = gitHubLoader.classifyTarget(input)
+            )
         }
     }
 
@@ -275,8 +281,25 @@ class TojiViewModel(
         }
 
         val target = (overrideTarget ?: _cloudFetchState.value.repoTargetInput).trim()
+        val classified = gitHubLoader.classifyTarget(target)
         if (overrideTarget != null) {
-            _cloudFetchState.update { it.copy(repoTargetInput = overrideTarget) }
+            _cloudFetchState.update {
+                it.copy(
+                    repoTargetInput = overrideTarget,
+                    targetKind = classified
+                )
+            }
+        }
+        if (classified == FetchTargetKind.INSECURE_HTTP) {
+            _cloudFetchState.update {
+                it.copy(
+                    phase = CloudFetchPhase.ERROR,
+                    manifests = emptyList(),
+                    statusMessage = "Plain http:// URLs are blocked for security. Use https:// instead."
+                )
+            }
+            _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
+            return
         }
 
         viewModelScope.launch {
@@ -288,17 +311,24 @@ class TojiViewModel(
             }
             gitHubLoader.searchAndFetchFromGitHub(target)
                 .onSuccess { outcome ->
-                    outcome.manifests.forEach { repository.saveSource(it) }
+                    outcome.manifests
+                        .filter { it.integrityStatus != IntegrityStatus.MISMATCH }
+                        .forEach { repository.saveSource(it) }
                     if (outcome.manifests.isNotEmpty()) {
+                        val hasMismatch = outcome.manifests.any { it.integrityStatus == IntegrityStatus.MISMATCH }
                         _cloudFetchState.update {
                             it.copy(
                                 phase = CloudFetchPhase.LOADED,
                                 manifests = outcome.manifests,
                                 discoveredRepoCount = outcome.discoveredRepoCount,
-                                statusMessage = null
+                                statusMessage = if (hasMismatch) {
+                                    "SHA-256 mismatch detected — installation blocked for safety."
+                                } else null
                             )
                         }
-                        _feedbackSignals.tryEmit(ShellFeedbackSignal.SUCCESS)
+                        _feedbackSignals.tryEmit(
+                            if (hasMismatch) ShellFeedbackSignal.WARNING else ShellFeedbackSignal.SUCCESS
+                        )
                     } else {
                         _cloudFetchState.update {
                             it.copy(
@@ -320,7 +350,11 @@ class TojiViewModel(
                         it.copy(
                             phase = CloudFetchPhase.ERROR,
                             manifests = emptyList(),
-                            statusMessage = err.message ?: "Could not reach GitHub cloud repository"
+                            statusMessage = err.message ?: if (classified == FetchTargetKind.CUSTOM_HTTPS) {
+                                "Could not reach custom HTTPS module server"
+                            } else {
+                                "Could not reach GitHub cloud repository"
+                            }
                         )
                     }
                     _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
@@ -339,6 +373,14 @@ class TojiViewModel(
     }
 
     fun installModule(moduleId: String, sourceUrl: String? = null) {
+        val matchingManifest = sourceUrl?.let { url ->
+            _cloudFetchState.value.manifests.find { it.sourceUrl == url }
+        }
+        if (matchingManifest?.integrityStatus == IntegrityStatus.MISMATCH) {
+            _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
+            emitMessage("Blocked: SHA-256 mismatch on manifest")
+            return
+        }
         if (!networkMonitor.isOnlineNow() && sourceUrl == null) {
             _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
             emitMessage("Connect to the internet to install modules")
@@ -358,6 +400,11 @@ class TojiViewModel(
     }
 
     fun installAllSupportedFromManifest(manifest: RemoteModuleManifest) {
+        if (manifest.integrityStatus == IntegrityStatus.MISMATCH) {
+            _feedbackSignals.tryEmit(ShellFeedbackSignal.WARNING)
+            emitMessage("Blocked: SHA-256 mismatch on ${manifest.name}")
+            return
+        }
         viewModelScope.launch {
             var count = 0
             manifest.modules.filter { it.isSupportedByApp }.forEach { remote ->
